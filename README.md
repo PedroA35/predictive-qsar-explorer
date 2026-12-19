@@ -1,141 +1,133 @@
-# 🧬 Predictive Therapeutic Target & QSAR Explorer
+# Predictive Therapeutic Target & QSAR Explorer
 
-A web-based cheminformatics application that predicts the biological activity of chemical molecules against multiple therapeutic targets using machine learning (QSAR modelling).
+A Streamlit web application for predicting the biological activity of small molecules against four therapeutic targets using QSAR (Quantitative Structure-Activity Relationship) models built with RDKit, scikit-learn, and XGBoost.
 
-Built with **Streamlit**, **RDKit**, and **scikit-learn / XGBoost**.
+## Features
 
----
+- Molecule lookup by common name (via the PubChem PUG REST API) or direct SMILES input
+- 2D chemical structure rendering using RDKit
+- Single-target activity prediction with class probability output
+- Multi-target screening table comparing predictions across selected targets
 
-## 1. Features
+### Supported Targets
 
-- **Molecule search** by common name (via PubChem API) or SMILES string
-- **2D structure visualisation** with an interactive legend
-- **Single-target prediction** — detailed activity prediction with confidence score
-- **Multi-target comparison** — side-by-side prediction table across all available targets
-- **Four therapeutic targets** supported out of the box:
+| Target   | ChEMBL ID  | Therapeutic Area            | Model             |
+| -------- | ---------- | --------------------------- | ----------------- |
+| Thrombin | CHEMBL204  | Cardiovascular / Thrombosis | Random Forest     |
+| BACE-1   | CHEMBL4822 | Alzheimer's Disease         | Gradient Boosting |
+| CDK2     | CHEMBL301  | Oncology (Cell Cycle)       | Random Forest     |
+| EGFR     | CHEMBL203  | Oncology (Growth Factor)    | Random Forest     |
 
-| Target | ChEMBL ID | Disease Area | Model |
-|--------|-----------|--------------|-------|
-| Thrombin | CHEMBL204 | Cardiovascular / Thrombosis | RF |
-| BACE-1 | CHEMBL4822 | Alzheimer's Disease | GB |
-| CDK2 | CHEMBL301 | Cancer (Cell Cycle) | RF |
-| EGFR | CHEMBL203 | Cancer (Growth Factor) | RF |
+## How It Works
 
-> RF = Random Forest · GB = Gradient Boosting
+1. Enter a molecule name or SMILES string in the application.
+2. When a name is provided, the app queries PubChem to resolve its canonical SMILES.
+3. RDKit converts the SMILES string into a 2048-bit Morgan fingerprint (radius 2).
+4. Pre-trained classifiers predict whether the compound is active or inactive for each selected target and return the corresponding probability.
 
----
-
-## 2. How It Works
-
-1. The user enters a molecule name or SMILES string
-2. If a name is provided, the app queries **PubChem** to retrieve the canonical SMILES
-3. **RDKit** generates Morgan Fingerprints (radius=2, 2048 bits) from the SMILES
-4. Pre-trained ML models predict activity (Active / Inactive) for each target
-5. Results are displayed with predicted probability and confidence bar
-
----
-
-## 3. Project Structure
+## Project Structure
 
 ```
-qsar-explorer/
-│
+predictive-qsar-explorer/
 ├── app.py                    # Streamlit application
 ├── requirements.txt          # Python dependencies
-│
+├── LICENSE                   # MIT License
 ├── models/
-│   ├── model_thrombin.pkl    # Trained model — Thrombin
-│   ├── model_bace1.pkl       # Trained model — BACE-1
-│   ├── model_cdk2.pkl        # Trained model — CDK2
-│   └── model_egfr.pkl        # Trained model — EGFR
-│
+│   ├── model_thrombin.pkl    # Thrombin classifier
+│   ├── model_bace1.pkl       # BACE-1 classifier
+│   ├── model_cdk2.pkl        # CDK2 classifier
+│   └── model_egfr.pkl        # EGFR classifier
 └── notebooks/
-    └── qsar_training.ipynb   # Full training pipeline for all targets
+    └── qsar_training.ipynb   # Data retrieval, preprocessing, and model training
 ```
 
----
+## Getting Started
 
-## 4. Getting Started
-
-### 4.1. Clone the repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/PedroA35/predictive-qsar-explorer.git
-cd qsar-explorer
+cd predictive-qsar-explorer
 ```
 
-### 4.2. Install dependencies
+### 2. Create and activate an environment
+
+Using Conda:
+
+```bash
+conda create -n qsar python=3.11 -y
+conda activate qsar
+```
+
+Or using `venv`:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+```
+
+### 3. Install dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 4.3. Run the app
+### 4. Run the application
 
 ```bash
 streamlit run app.py
 ```
 
-The app opens automatically at `http://localhost:8501`.
+The interface opens at `http://localhost:8501`. Pre-trained `.pkl` files must be present in the `models/` directory.
 
-> **Note:** The pre-trained `.pkl` model files must be present in the `models/` folder. See the section below if you want to retrain them.
+## Retraining the Models
 
----
+The models can be retrained from scratch using `notebooks/qsar_training.ipynb`:
 
-## 5. Retraining the Models
+1. Open the notebook in Jupyter.
+2. Set `ACTIVE_TARGET` to `"thrombin"`, `"bace1"`, `"cdk2"`, or `"egfr"`.
+3. Run all cells. The script saves the best-performing model to `models/`.
+4. Repeat for each target as needed.
 
-All models can be retrained from scratch using the notebook `notebooks/qsar_training.ipynb`.
+## Methodology
 
-1. Open the notebook in Jupyter
-2. Set `ACTIVE_TARGET` to the desired target (`"thrombin"`, `"bace1"`, `"cdk2"`, or `"egfr"`)
-3. Run all cells — the best model is saved automatically to `models/`
-4. Repeat for each target
+### Dataset
 
-The pipeline downloads bioactivity data (IC₅₀) directly from **ChEMBL**, cleans the dataset, generates Morgan Fingerprints, and compares three models (Gradient Boosting, Tuned Random Forest, XGBoost) before saving the best one.
+- Bioactivity records (IC50) are retrieved from ChEMBL.
+- Duplicate structures are aggregated by taking the median IC50 per molecule.
+- Compounds are labelled **Active** (IC50 < 10 uM) or **Inactive** (IC50 >= 10 uM).
 
----
+### Molecular Representation
 
-## 6. Methodology
+- 2048-bit Morgan fingerprints with radius 2, generated via RDKit.
 
-### Data
-- Bioactivity data (IC₅₀) downloaded from [ChEMBL](https://www.ebi.ac.uk/chembl/)
-- Molecules labelled as **Active** (IC₅₀ < 10 µM) or **Inactive** (IC₅₀ ≥ 10 µM)
-- Duplicates removed by taking the median IC₅₀ per molecule
+### Model Selection
 
-### Features
-- **Morgan Fingerprints** (radius=2, 2048 bits) generated with RDKit
-- Captures circular substructure patterns around each atom
+Three classifiers are trained and compared for each target:
 
-### Models
-- **Baseline:** Gradient Boosting Classifier
-- **Tuned RF:** Random Forest with `class_weight="balanced"` + RandomizedSearchCV
-- **XGBoost:** with `scale_pos_weight` to handle class imbalance + RandomizedSearchCV
-- Best model selected automatically by ROC-AUC on the test set
+- Gradient Boosting Classifier (baseline)
+- Random Forest with `class_weight="balanced"` and `RandomizedSearchCV`
+- XGBoost with `scale_pos_weight` and `RandomizedSearchCV`
 
----
+The model with the highest test-set ROC-AUC is saved for inference.
 
-## 7. Interpretation
+## Interpreting Predictions
 
-- **Active** → predicted IC₅₀ < 10 µM — the molecule is likely to inhibit the target at pharmacologically relevant concentrations
-- **Inactive** → predicted IC₅₀ ≥ 10 µM — low predicted potency for this target
-- **P(active) %** → model confidence in the Active prediction
-- Results are **computational predictions** and should always be validated experimentally
+- **Active**: predicted IC50 < 10 uM.
+- **Inactive**: predicted IC50 >= 10 uM.
+- **P(active)**: predicted probability that the compound belongs to the Active class.
 
----
+All outputs are computational predictions intended for preliminary screening and require experimental validation.
 
-## 8. Dependencies
+## Dependencies
 
-See [`requirements.txt`](requirements.txt) for the full list. Main libraries:
+- [Streamlit](https://streamlit.io/) (web interface)
+- [RDKit](https://www.rdkit.org/) (cheminformatics and fingerprint generation)
+- [scikit-learn](https://scikit-learn.org/) (Random Forest and Gradient Boosting)
+- [XGBoost](https://xgboost.readthedocs.io/) (gradient boosted trees)
+- [chembl-webresource-client](https://github.com/chembl/chembl_webresource_client) (ChEMBL data retrieval)
+- [PubChem PUG REST API](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest) (compound name resolution)
 
-- [Streamlit](https://streamlit.io/) — web interface
-- [RDKit](https://www.rdkit.org/) — cheminformatics and fingerprint generation
-- [scikit-learn](https://scikit-learn.org/) — machine learning models
-- [XGBoost](https://xgboost.readthedocs.io/) — gradient boosting
-- [ChEMBL webresource client](https://github.com/chembl/chembl_webresource_client) — bioactivity data
-- [PubChem API](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest) — molecule name resolution
+## Author
 
----
-
-## 9. Author
-
-Developed by **Pedro Afonso** as part of a Bioinformatics project at FCUP.
+Pedro Afonso (Bioinformatics project, FCUP)
