@@ -6,5 +6,29 @@
     "n_samples": 981,
     "n_active": 866,
     "n_test": 197
+  },
+  "thrombin": {
+    "chembl_id": "CHEMBL204",
+    "model": "TunedRF_balanced",
+    "roc_auc": 0.9347,
+    "n_samples": 971,
+    "n_active": 694,
+    "n_test": 195
+  },
+  "cdk2": {
+    "chembl_id": "CHEMBL301",
+    "model": "TunedRF_balanced",
+    "roc_auc": 0.9557,
+    "n_samples": 799,
+    "n_active": 666,
+    "n_test": 160
+  },
+  "egfr": {
+    "chembl_id": "CHEMBL203",
+    "model": "TunedRF_balanced",
+    "roc_auc": 0.9084,
+    "n_samples": 1093,
+    "n_active": 894,
+    "n_test": 219
   }
 }
