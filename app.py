@@ -1,134 +1,26 @@
-"""Streamlit interface for QSAR bioactivity prediction against therapeutic targets."""
+"""Streamlit interface for QSAR bioactivity prediction and drug-likeness screening."""
 
-from pathlib import Path
-import joblib
-import numpy as np
 import pandas as pd
-import requests
 import streamlit as st
-from rdkit import Chem
-from rdkit.Chem import Draw, rdFingerprintGenerator
 
-FP_RADIUS = 2
-FP_NBITS = 2048
-MODELS_DIR = Path(__file__).resolve().parent / "models"
-
-TARGETS = {
-    "Thrombin (CHEMBL204)": {
-        "model_file": "model_thrombin.pkl",
-        "model_type": "Random Forest",
-        "description": "Serine protease involved in blood coagulation.",
-        "disease": "Cardiovascular / Thrombosis",
-    },
-    "BACE-1 (CHEMBL4822)": {
-        "model_file": "model_bace1.pkl",
-        "model_type": "Gradient Boosting",
-        "description": "Beta-secretase 1, protease involved in amyloid-beta production.",
-        "disease": "Alzheimer's Disease",
-    },
-    "CDK2 (CHEMBL301)": {
-        "model_file": "model_cdk2.pkl",
-        "model_type": "Random Forest",
-        "description": "Cyclin-dependent kinase 2, involved in cell cycle regulation.",
-        "disease": "Oncology (Cell Cycle)",
-    },
-    "EGFR (CHEMBL203)": {
-        "model_file": "model_egfr.pkl",
-        "model_type": "Random Forest",
-        "description": "Epidermal growth factor receptor, tyrosine kinase target.",
-        "disease": "Oncology (Growth Factor)",
-    },
-}
-
-morgan_gen = rdFingerprintGenerator.GetMorganGenerator(radius=FP_RADIUS, fpSize=FP_NBITS)
+from qsar_core import (
+    FP_NBITS,
+    FP_RADIUS,
+    TARGETS,
+    evaluate_drug_likeness,
+    get_synonyms,
+    load_metrics,
+    load_model_from_disk,
+    name_to_smiles,
+    predict_activity,
+    smiles_to_image,
+)
 
 
 @st.cache_resource
 def load_model(model_file: str):
-    """Load a serialized scikit-learn/XGBoost model from the models directory."""
-    path = MODELS_DIR / model_file
-    if not path.exists():
-        return None, f"Model file not found: {path.name}"
-    try:
-        return joblib.load(path), None
-    except Exception as exc:
-        return None, f"Failed to load {path.name}: {exc}"
-
-
-def smiles_to_fingerprint(smiles: str):
-    """Convert a SMILES string into a 2D numpy array of Morgan fingerprint bits."""
-    mol = Chem.MolFromSmiles(smiles)
-    if mol is None:
-        return None
-    return np.array(morgan_gen.GetFingerprint(mol)).reshape(1, -1)
-
-
-def predict_activity(smiles: str, model):
-    """Predict binary activity label and class probabilities for a SMILES string."""
-    fp = smiles_to_fingerprint(smiles)
-    if fp is None:
-        return None, None, "Invalid SMILES string: could not generate fingerprint."
-    proba = model.predict_proba(fp)[0]
-    label = int(model.predict(fp)[0])
-    return label, proba, None
-
-
-def name_to_smiles(name: str):
-    """Resolve a compound name to canonical SMILES using the PubChem PUG REST API."""
-    url = (
-        "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/"
-        f"{requests.utils.quote(name.strip())}/property/CanonicalSMILES/JSON"
-    )
-    try:
-        response = requests.get(url, timeout=8, headers={"User-Agent": "QSAR-Explorer/1.0"})
-        if response.status_code == 200:
-            props = response.json()["PropertyTable"]["Properties"][0]
-            smiles = (
-                props.get("CanonicalSMILES")
-                or props.get("IsomericSMILES")
-                or props.get("ConnectivitySMILES")
-            )
-            if smiles:
-                return smiles, None
-            return None, f"No SMILES found for '{name}'."
-        return None, f"'{name}' not found in PubChem (HTTP {response.status_code})."
-    except requests.exceptions.ConnectionError:
-        return None, "Connection error while querying PubChem."
-    except requests.exceptions.Timeout:
-        return None, "PubChem request timed out. Please try again."
-    except Exception as exc:
-        return None, f"Unexpected error: {exc}"
-
-
-def get_synonyms(name: str):
-    """Fetch up to 8 short ASCII synonyms for a compound name from PubChem."""
-    url = (
-        "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/"
-        f"{requests.utils.quote(name.strip())}/synonyms/JSON"
-    )
-    try:
-        response = requests.get(url, timeout=8, headers={"User-Agent": "QSAR-Explorer/1.0"})
-        if response.status_code != 200:
-            return []
-        all_synonyms = response.json()["InformationList"]["Information"][0]["Synonym"]
-        return [
-            syn for syn in all_synonyms
-            if len(syn) <= 40
-            and not syn[0].isdigit()
-            and "-" not in syn[:4]
-            and syn.isascii()
-            and syn.lower() != name.strip().lower()
-        ][:8]
-    except Exception:
-        return []
-
-
-def smiles_to_image(smiles: str):
-    """Render a 2D molecular structure image from a SMILES string."""
-    mol = Chem.MolFromSmiles(smiles)
-    if mol is None:
-        return None
-    return Draw.MolToImage(mol, size=(420, 300))
+    """Cached wrapper around model loading."""
+    return load_model_from_disk(model_file)
 
 
 def render_molecule_panel(smiles: str, label: str, synonyms: list):
@@ -152,6 +44,21 @@ def render_molecule_panel(smiles: str, label: str, synonyms: list):
             "- **Rings**: hexagons represent 6-membered rings; inner circles denote aromaticity"
         )
     return True
+
+
+def render_drug_likeness_table(smiles: str):
+    """Display Lipinski's Rule of 5 and Veber's rules compliance table."""
+    st.subheader("Drug-Likeness (Lipinski & Veber)")
+    df, summary, error = evaluate_drug_likeness(smiles)
+    if error:
+        st.warning(error)
+        return
+
+    st.dataframe(df, use_container_width=True, hide_index=True)
+    st.caption(
+        f"Lipinski: {summary['lipinski_passed']}/{summary['lipinski_total']} compliant  |  "
+        f"Veber: {summary['veber_passed']}/{summary['veber_total']} compliant"
+    )
 
 
 def render_single_prediction(smiles: str, target_name: str):
@@ -261,45 +168,8 @@ def render_multi_prediction(smiles: str, selected_targets: list):
         )
 
 
-def main():
-    st.set_page_config(page_title="QSAR Explorer", layout="wide")
-
-    with st.sidebar:
-        st.header("Configuration")
-        mode = st.radio(
-            "Prediction mode",
-            options=["Single target", "Multi-target comparison"],
-        )
-
-        if mode == "Single target":
-            selected_target = st.selectbox(
-                "Therapeutic target",
-                options=list(TARGETS.keys()),
-            )
-            cfg = TARGETS[selected_target]
-            st.caption(f"{cfg['description']} ({cfg['disease']}, {cfg['model_type']})")
-            selected_targets = [selected_target]
-        else:
-            all_targets = list(TARGETS.keys())
-            selected_targets = st.multiselect(
-                "Targets to compare",
-                options=all_targets,
-                default=all_targets,
-            )
-            if len(selected_targets) < 2:
-                st.warning("Select at least 2 targets to compare.")
-
-        st.markdown("---")
-        st.caption(
-            "Activity threshold: IC50 < 10 uM\n\n"
-            f"Descriptor: Morgan fingerprint (radius {FP_RADIUS}, {FP_NBITS} bits)"
-        )
-
-    st.title("QSAR Therapeutic Target Explorer")
-    st.write(
-        "Predict small-molecule bioactivity against therapeutic targets from a compound name or SMILES string."
-    )
-
+def render_single_molecule_tab(mode: str, selected_targets: list, run_disabled: bool):
+    """Render the single-molecule lookup, structure, prediction, and drug-likeness tab."""
     input_col, type_col = st.columns([3, 1])
     with type_col:
         input_mode = st.radio("Input format", options=["Molecule name", "SMILES"], horizontal=False)
@@ -316,9 +186,7 @@ def main():
                 placeholder="e.g. CC(=O)Oc1ccccc1C(=O)O",
             )
 
-    run_disabled = mode == "Multi-target comparison" and len(selected_targets) < 2
     submitted = st.button("Run prediction", type="primary", disabled=run_disabled)
-
     if not submitted:
         return
 
@@ -354,6 +222,139 @@ def main():
             render_single_prediction(smiles, selected_targets[0])
         else:
             render_multi_prediction(smiles, selected_targets)
+        render_drug_likeness_table(smiles)
+
+
+def render_batch_tab(selected_targets: list, run_disabled: bool):
+    """Render CSV batch screening against the selected target(s)."""
+    uploaded_file = st.file_uploader("Upload a CSV file containing SMILES", type=["csv"])
+    if uploaded_file is None:
+        return
+
+    try:
+        input_df = pd.read_csv(uploaded_file)
+    except Exception as exc:
+        st.error(f"Could not read CSV file: {exc}")
+        return
+
+    if input_df.empty:
+        st.warning("The uploaded CSV file is empty.")
+        return
+
+    default_col = next(
+        (c for c in input_df.columns if c.strip().lower() == "smiles"),
+        input_df.columns[0],
+    )
+    smiles_col = st.selectbox(
+        "Column containing SMILES",
+        options=list(input_df.columns),
+        index=list(input_df.columns).index(default_col),
+    )
+
+    if not st.button("Run batch screening", type="primary", disabled=run_disabled):
+        return
+
+    loaded_models = {}
+    for target_name in selected_targets:
+        model, err = load_model(TARGETS[target_name]["model_file"])
+        if err:
+            st.warning(f"{target_name}: {err}")
+        else:
+            loaded_models[target_name] = model
+
+    if not loaded_models:
+        st.error("No models could be loaded.")
+        return
+
+    results = []
+    with st.spinner(f"Screening {len(input_df)} molecules..."):
+        for _, row in input_df.iterrows():
+            smiles = str(row[smiles_col]).strip()
+            record = {"SMILES": smiles}
+
+            _, dl_summary, dl_err = evaluate_drug_likeness(smiles)
+            if dl_err:
+                record["Lipinski"] = "Invalid SMILES"
+                record["Veber"] = "Invalid SMILES"
+            else:
+                record["Lipinski"] = f"{dl_summary['lipinski_passed']}/4"
+                record["Veber"] = f"{dl_summary['veber_passed']}/2"
+
+            for target_name, model in loaded_models.items():
+                short_name = target_name.split("(")[0].strip()
+                label, proba, err = predict_activity(smiles, model)
+                if err:
+                    record[f"{short_name} Class"] = "Invalid"
+                    record[f"{short_name} P(active) %"] = None
+                else:
+                    record[f"{short_name} Class"] = "Active" if label == 1 else "Inactive"
+                    record[f"{short_name} P(active) %"] = round(float(proba[1]) * 100, 1)
+
+            results.append(record)
+
+    out_df = pd.DataFrame(results)
+    st.dataframe(out_df, use_container_width=True, hide_index=True)
+
+    csv_bytes = out_df.to_csv(index=False).encode("utf-8")
+    st.download_button(
+        label="Download results (CSV)",
+        data=csv_bytes,
+        file_name="qsar_batch_predictions.csv",
+        mime="text/csv",
+    )
+
+
+def main():
+    st.set_page_config(page_title="QSAR Explorer", layout="wide")
+
+    with st.sidebar:
+        st.header("Configuration")
+        mode = st.radio(
+            "Prediction mode",
+            options=["Single target", "Multi-target comparison"],
+        )
+
+        if mode == "Single target":
+            selected_target = st.selectbox(
+                "Therapeutic target",
+                options=list(TARGETS.keys()),
+            )
+            cfg = TARGETS[selected_target]
+            st.caption(f"{cfg['description']} ({cfg['disease']}, {cfg['model_type']})")
+            metrics = load_metrics()
+            target_key = cfg["model_file"].replace("model_", "").replace(".pkl", "")
+            if target_key in metrics:
+                m = metrics[target_key]
+                st.caption(f"Test ROC-AUC: {m['roc_auc']:.3f} ({m['n_samples']} compounds)")
+            selected_targets = [selected_target]
+        else:
+            all_targets = list(TARGETS.keys())
+            selected_targets = st.multiselect(
+                "Targets to compare",
+                options=all_targets,
+                default=all_targets,
+            )
+            if len(selected_targets) < 2:
+                st.warning("Select at least 2 targets to compare.")
+
+        st.markdown("---")
+        st.caption(
+            "Activity threshold: IC50 < 10 uM\n\n"
+            f"Descriptor: Morgan fingerprint (radius {FP_RADIUS}, {FP_NBITS} bits)"
+        )
+
+    st.title("QSAR Therapeutic Target Explorer")
+    st.write(
+        "Predict small-molecule bioactivity against therapeutic targets and evaluate Lipinski and Veber drug-likeness rules."
+    )
+
+    run_disabled = mode == "Multi-target comparison" and len(selected_targets) < 2
+
+    tab_single, tab_batch = st.tabs(["Single molecule", "Batch screening (CSV)"])
+    with tab_single:
+        render_single_molecule_tab(mode, selected_targets, run_disabled)
+    with tab_batch:
+        render_batch_tab(selected_targets, run_disabled)
 
 
 if __name__ == "__main__":

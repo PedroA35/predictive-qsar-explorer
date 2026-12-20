@@ -217,3 +217,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 graphify-out/
+
+# Local ChEMBL data cache
+data/
+notebooks/data/

@@ -1,0 +1,10 @@
+{
+  "bace1": {
+    "chembl_id": "CHEMBL4822",
+    "model": "GradientBoosting",
+    "roc_auc": 0.8718,
+    "n_samples": 981,
+    "n_active": 866,
+    "n_test": 197
+  }
+}

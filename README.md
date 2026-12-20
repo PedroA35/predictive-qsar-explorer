@@ -8,6 +8,8 @@ A Streamlit web application for predicting the biological activity of small mole
 - 2D chemical structure rendering using RDKit
 - Single-target activity prediction with class probability output
 - Multi-target screening table comparing predictions across selected targets
+- Drug-likeness evaluation against Lipinski's Rule of 5 and Veber's rules (with reference thresholds and compliance status)
+- Batch screening from CSV files with downloadable prediction results
 
 ### Supported Targets
 
@@ -30,6 +32,7 @@ A Streamlit web application for predicting the biological activity of small mole
 ```
 predictive-qsar-explorer/
 ├── app.py                    # Streamlit application
+├── qsar_core.py              # Cheminformatics, drug-likeness, and inference helpers
 ├── requirements.txt          # Python dependencies
 ├── LICENSE                   # MIT License
 ├── models/
@@ -37,8 +40,10 @@ predictive-qsar-explorer/
 │   ├── model_bace1.pkl       # BACE-1 classifier
 │   ├── model_cdk2.pkl        # CDK2 classifier
 │   └── model_egfr.pkl        # EGFR classifier
-└── notebooks/
-    └── qsar_training.ipynb   # Data retrieval, preprocessing, and model training
+├── notebooks/
+│   └── qsar_training.ipynb   # Data retrieval, preprocessing, and model training
+└── tests/
+    └── test_qsar_core.py     # Unit tests for core helpers and model loading
 ```
 
 ## Getting Started
@@ -80,14 +85,23 @@ streamlit run app.py
 
 The interface opens at `http://localhost:8501`. Pre-trained `.pkl` files must be present in the `models/` directory.
 
+### 5. Run unit tests (optional)
+
+```bash
+pip install pytest
+pytest
+```
+
 ## Retraining the Models
 
 The models can be retrained from scratch using `notebooks/qsar_training.ipynb`:
 
 1. Open the notebook in Jupyter.
 2. Set `ACTIVE_TARGET` to `"thrombin"`, `"bace1"`, `"cdk2"`, or `"egfr"`.
-3. Run all cells. The script saves the best-performing model to `models/`.
+3. Run all cells. The script saves the best-performing model to `models/` and records its test-set ROC-AUC and dataset size in `models/metrics.json`.
 4. Repeat for each target as needed.
+
+Raw ChEMBL datasets and training fingerprints are fetched on demand by the notebook and are not committed to the repository to keep it lightweight.
 
 ## Methodology
 
